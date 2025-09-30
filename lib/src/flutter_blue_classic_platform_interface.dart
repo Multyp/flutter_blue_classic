@@ -91,6 +91,21 @@ abstract class FlutterBlueClassicPlatform extends PlatformInterface {
     throw UnimplementedError('bondDevice() has not been implemented.');
   }
 
+  /// Gets available UUIDs from a bonded Bluetooth device.
+  ///
+  /// Returns a list of maps containing UUID information including the UUID string and service name.
+  Future<List<Map<String, dynamic>>> getDeviceUuids(String address) {
+    throw UnimplementedError('getDeviceUuids() has not been implemented.');
+  }
+
+  /// Performs SDP (Service Discovery Protocol) lookup on a Bluetooth device.
+  ///
+  /// Returns a list of maps containing service information including UUID, channel, and service name.
+  /// Note: Channel numbers may be -1 if not determinable through the Android API.
+  Future<List<Map<String, dynamic>>> performSdpLookup(String address) {
+    throw UnimplementedError('performSdpLookup() has not been implemented.');
+  }
+
   /// Creates a connection to the device with the given address.
   ///
   /// You can also pass the service record uuid to lookup RFCOMM channel. If you do not provide one yourself, the
@@ -98,6 +113,14 @@ abstract class FlutterBlueClassicPlatform extends PlatformInterface {
   /// is formated as described here: https://developer.android.com/reference/java/util/UUID#toString()
   Future<BluetoothConnection?> connect(String address, {String? uuid}) {
     throw UnimplementedError('connect() has not been implemented.');
+  }
+
+  /// Creates a connection to a specific RFCOMM channel on the device.
+  ///
+  /// [address] - The MAC address of the Bluetooth device
+  /// [channel] - The RFCOMM channel number (1-30) to connect to
+  Future<BluetoothConnection?> connectToChannel(String address, int channel) {
+    throw UnimplementedError('connectToChannel() has not been implemented.');
   }
 
   /// Writes [data] to a given connection [id]

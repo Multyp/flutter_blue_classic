@@ -21,13 +21,18 @@ class BluetoothDevice {
   /// Bonding state of the device.
   final BluetoothBondState bondState;
 
+  /// List of available UUIDs on the device.
+  final List<String> uuids;
+
   BluetoothDevice._(
       {required this.address,
       this.name = "",
       this.alias,
       this.type = BluetoothDeviceType.unknown,
       this.rssi,
-      this.bondState = BluetoothBondState.none});
+      this.bondState = BluetoothBondState.none,
+      this.uuids = const []});
+
   factory BluetoothDevice.fromMap(Map map) => BluetoothDevice._(
       name: map["name"],
       alias: map["alias"],
@@ -38,7 +43,8 @@ class BluetoothDevice {
       rssi: map["rssi"],
       bondState: BluetoothBondState.values.firstWhere(
           (e) => e.name == map["bondState"],
-          orElse: () => BluetoothBondState.none));
+          orElse: () => BluetoothBondState.none),
+      uuids: (map["uuids"] as List?)?.map((e) => e.toString()).toList() ?? []);
 
   @override
   operator ==(Object other) {

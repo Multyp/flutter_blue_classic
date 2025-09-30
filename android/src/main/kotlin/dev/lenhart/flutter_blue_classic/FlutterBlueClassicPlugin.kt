@@ -145,10 +145,17 @@ class FlutterBlueClassicPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
             "stopScan" -> stopScan(result)
             "isScanningNow" -> isScanningNow(result)
             "bondDevice" -> bondDevice(result, call.argument<String>("address") ?: "")
+            "getDeviceUuids" -> getDeviceUuids(result, call.argument<String>("address") ?: "")
+            "performSdpLookup" -> performSdpLookup(result, call.argument<String>("address") ?: "")
             "connect" -> connect(
                 result,
                 call.argument<String>("address") ?: "",
                 call.argument<String>("uuid")
+            )
+            "connectToChannel" -> connectToChannel(
+                result,
+                call.argument<String>("address") ?: "",
+                call.argument<Int>("channel") ?: 0
             )
 
             "write" -> {
@@ -422,6 +429,135 @@ class FlutterBlueClassicPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
 
 
     /**
+     * Gets the available UUIDs from a bonded Bluetooth device.
+     *
+     * @param result The [Result] object to return the list of UUIDs.
+     * @param address The MAC address of the Bluetooth device.
+     */
+    @SuppressLint("MissingPermission")
+    private fun getDeviceUuids(result: Result, address: String) {
+        if (!BluetoothAdapter.checkBluetoothAddress(address)) {
+            result.error(
+                BlueClassicHelper.ERROR_ADDRESS_INVALID,
+                "The bluetooth address $address is invalid",
+                null
+            )
+            return
+        }
+
+        val permissions = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+
+        permissionManager.ensurePermissions(permissions.toTypedArray()) { success: Boolean, deniedPermissions: List<String>? ->
+            if (success) {
+                try {
+                    val device = bluetoothAdapter?.getRemoteDevice(address)
+                    if (device != null) {
+                        val uuids = BlueClassicHelper.uuidsToMapList(device.uuids)
+                        result.success(uuids)
+                    } else {
+                        result.error(
+                            BlueClassicHelper.ERROR_COULD_NOT_CONNECT,
+                            "Device not found: $address",
+                            null
+                        )
+                    }
+                } catch (e: Exception) {
+                    result.error(
+                        BlueClassicHelper.ERROR_COULD_NOT_CONNECT,
+                        "Failed to get UUIDs: ${e.message}",
+                        null
+                    )
+                }
+            } else {
+                result.error(
+                    BlueClassicHelper.ERROR_PERMISSION_DENIED,
+                    String.format(
+                        "Required permission(s) %s denied",
+                        deniedPermissions?.joinToString() ?: ""
+                    ), null
+                )
+            }
+        }
+    }
+
+    /**
+     * Performs SDP lookup on a Bluetooth device to discover available services.
+     *
+     * @param result The [Result] object to return the SDP results.
+     * @param address The MAC address of the Bluetooth device.
+     */
+    @SuppressLint("MissingPermission")
+    private fun performSdpLookup(result: Result, address: String) {
+        if (!BluetoothAdapter.checkBluetoothAddress(address)) {
+            result.error(
+                BlueClassicHelper.ERROR_ADDRESS_INVALID,
+                "The bluetooth address $address is invalid",
+                null
+            )
+            return
+        }
+
+        val permissions = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+
+        permissionManager.ensurePermissions(permissions.toTypedArray()) { success: Boolean, deniedPermissions: List<String>? ->
+            if (success) {
+                Thread {
+                    try {
+                        val device = bluetoothAdapter?.getRemoteDevice(address)
+                        if (device != null) {
+                            val connection = BluetoothConnectionWrapper(-1, bluetoothAdapter!!)
+                            val sdpResults = connection.performSdpLookup(device)
+                            
+                            // Convert to list of maps for Flutter
+                            val resultList = sdpResults.map { (uuid, channels) ->
+                                mapOf(
+                                    "uuid" to uuid,
+                                    "channels" to channels,
+                                    "name" to BlueClassicHelper.getServiceName(UUID.fromString(uuid))
+                                )
+                            }
+                            
+                            activityPluginBinding!!.activity.runOnUiThread {
+                                result.success(resultList)
+                            }
+                        } else {
+                            activityPluginBinding!!.activity.runOnUiThread {
+                                result.error(
+                                    BlueClassicHelper.ERROR_COULD_NOT_CONNECT,
+                                    "Device not found: $address",
+                                    null
+                                )
+                            }
+                        }
+                    } catch (e: Exception) {
+                        activityPluginBinding!!.activity.runOnUiThread {
+                            result.error(
+                                BlueClassicHelper.ERROR_SDP_FAILED,
+                                "SDP lookup failed: ${e.message}",
+                                null
+                            )
+                        }
+                    }
+                }.start()
+            } else {
+                result.error(
+                    BlueClassicHelper.ERROR_PERMISSION_DENIED,
+                    String.format(
+                        "Required permission(s) %s denied",
+                        deniedPermissions?.joinToString() ?: ""
+                    ), null
+                )
+            }
+        }
+    }
+
+    /**
      * Connects to a Bluetooth device.
      *
      * This function attempts to establish a connection with a Bluetooth device specified by its MAC address.
@@ -488,6 +624,82 @@ class FlutterBlueClassicPlugin : FlutterPlugin, MethodCallHandler, ActivityAware
         Thread {
             try {
                 connection.connect(address, connectUuid)
+                activityPluginBinding!!.activity.runOnUiThread {
+                    result.success(id)
+                }
+            } catch (ex: java.lang.Exception) {
+                activityPluginBinding!!.activity.runOnUiThread {
+                    result.error(
+                        BlueClassicHelper.ERROR_COULD_NOT_CONNECT,
+                        ex.message, null
+                    )
+                }
+                connections.remove(id)
+            }
+        }.also { it.start() }
+    }
+
+    /**
+     * Connects to a specific RFCOMM channel on a Bluetooth device.
+     *
+     * @param result The [Result] object to report success or failure of the connection attempt.
+     *               Returns the id of the new connection.
+     * @param address The MAC address of the Bluetooth device to connect to.
+     * @param channel The RFCOMM channel number (1-30) to connect to.
+     */
+    @SuppressLint("MissingPermission")
+    private fun connectToChannel(result: Result, address: String, channel: Int) {
+        var permissionSuccess = true
+        val permissions = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+            permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+        }
+
+        permissionManager.ensurePermissions(permissions.toTypedArray()) { success: Boolean, deniedPermissions: List<String>? ->
+            if (!success) {
+                result.error(
+                    BlueClassicHelper.ERROR_PERMISSION_DENIED,
+                    String.format(
+                        "Required permission(s) %s denied",
+                        deniedPermissions?.joinToString() ?: ""
+                    ), null
+                )
+            }
+            permissionSuccess = success
+        }
+
+        if (!permissionSuccess) return
+
+        if (!BluetoothAdapter.checkBluetoothAddress(address)) {
+            result.error(
+                BlueClassicHelper.ERROR_ADDRESS_INVALID,
+                "The bluetooth address $address is invalid",
+                null
+            )
+            return
+        }
+
+        if (channel < 1 || channel > 30) {
+            result.error(
+                BlueClassicHelper.ERROR_ARGUMENT_MISSING,
+                "Invalid channel number: $channel (must be 1-30)",
+                null
+            )
+            return
+        }
+
+        val id = ++lastConnectionId
+        val connection = BluetoothConnectionWrapper(id, bluetoothAdapter!!)
+        connections.put(id, connection)
+        Log.d(
+            TAG,
+            "Connecting to $address on channel $channel (id: $id)"
+        )
+
+        Thread {
+            try {
+                connection.connectToChannel(address, channel)
                 activityPluginBinding!!.activity.runOnUiThread {
                     result.success(id)
                 }

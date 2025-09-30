@@ -57,7 +57,7 @@ class MethodChannelFlutterBlueClassic extends FlutterBlueClassicPlatform {
   Future<List<BluetoothDevice>?> bondedDevices() async {
     return Platform.isAndroid
         ? (await methodChannel.invokeMethod<List>("bondedDevices") ?? [])
-            .map((e) => BluetoothDevice.fromMap(e))
+            .map((e) => BluetoothDevice.fromMap(Map<String, dynamic>.from(e)))
             .toList()
         : null;
   }
@@ -77,7 +77,7 @@ class MethodChannelFlutterBlueClassic extends FlutterBlueClassicPlatform {
   Stream<BluetoothDevice> scanResults() {
     return scanResultEventChannel
         .receiveBroadcastStream()
-        .map((event) => BluetoothDevice.fromMap(event));
+        .map((event) => BluetoothDevice.fromMap(Map<String, dynamic>.from(event)));
   }
 
   @override
@@ -104,9 +104,39 @@ class MethodChannelFlutterBlueClassic extends FlutterBlueClassicPlatform {
       : false;
 
   @override
+  Future<List<Map<String, dynamic>>> getDeviceUuids(String address) async {
+    if (!Platform.isAndroid) return [];
+
+    final result = await methodChannel
+        .invokeMethod<List>("getDeviceUuids", {"address": address});
+    return result?.map((e) => Map<String, dynamic>.from(e)).toList() ?? [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> performSdpLookup(String address) async {
+    if (!Platform.isAndroid) return [];
+
+    final result = await methodChannel
+        .invokeMethod<List>("performSdpLookup", {"address": address});
+    return result?.map((e) => Map<String, dynamic>.from(e)).toList() ?? [];
+  }
+
+  @override
   Future<BluetoothConnection?> connect(String address, {String? uuid}) async {
     int? id = await methodChannel
         .invokeMethod<int>("connect", {"address": address, "uuid": uuid});
+    return id != null
+        ? BluetoothConnection.fromConnectionId(id, address)
+        : null;
+  }
+
+  @override
+  Future<BluetoothConnection?> connectToChannel(
+      String address, int channel) async {
+    if (!Platform.isAndroid) return null;
+
+    int? id = await methodChannel.invokeMethod<int>(
+        "connectToChannel", {"address": address, "channel": channel});
     return id != null
         ? BluetoothConnection.fromConnectionId(id, address)
         : null;

@@ -90,21 +90,24 @@ final blueClassic = FlutterBlueClassic(usesFineLocation: true);
 ## Reference
 
 ### FlutterBlueClassic
-|                 | Description                                                        |
-|:----------------|:-------------------------------------------------------------------|
-| isSupported     | Checks whether the device supports Bluetooth                       |
-| isEnabled       | Checks whether Bluetooth is enabled                                |
-| adapterStateNow | Current state of the bluetooth adapter                             |
-| adapterState    | Stream of on, off and intermediary states of the bluetooth adapter |
-| bondedDevices   | Returns the list of bonded (paired) devices                        |
-| startScan       | Starts a scan for Bluetooth devices                                |
-| stopScan        | Stop an existing scan for Bluetooth devices                        |
-| isScanningNow   | Checks whether the Bluetooth adapter is currently scanning.        |
-| isScanning      | Stream whether the device is scanning for BL devices.              |
-| scanResults     | Stream of found devices during scan                                |
-| turnOn          | Requests to turns the bluetooth adapter on                         |
-| bondDevice      | Requests to create a bond with a bluetooth device                  |
-| connect         | Tries to connect with a bluetooth device                           |
+|                   | Description                                                        |
+|:------------------|:-------------------------------------------------------------------|
+| isSupported       | Checks whether the device supports Bluetooth                       |
+| isEnabled         | Checks whether Bluetooth is enabled                                |
+| adapterStateNow   | Current state of the bluetooth adapter                             |
+| adapterState      | Stream of on, off and intermediary states of the bluetooth adapter |
+| bondedDevices     | Returns the list of bonded (paired) devices                        |
+| startScan         | Starts a scan for Bluetooth devices                                |
+| stopScan          | Stop an existing scan for Bluetooth devices                        |
+| isScanningNow     | Checks whether the Bluetooth adapter is currently scanning.        |
+| isScanning        | Stream whether the device is scanning for BL devices.              |
+| scanResults       | Stream of found devices during scan                                |
+| turnOn            | Requests to turns the bluetooth adapter on                         |
+| bondDevice        | Requests to create a bond with a bluetooth device                  |
+| getDeviceUuids    | Gets available UUIDs from a bonded Bluetooth device               |
+| performSdpLookup  | Performs SDP lookup to discover services and their channels        |
+| connect           | Tries to connect with a bluetooth device using UUID               |
+| connectToChannel  | Tries to connect to a specific RFCOMM channel                     |
 
 ### BluetoothConnection
 |             | Description                                                                                        |
@@ -116,6 +119,63 @@ final blueClassic = FlutterBlueClassic(usesFineLocation: true);
 | dispose     | This should be called, when the Connection is no longer needed and will call `finish` (see below). |
 | finish      | This will wait for any ongoing writes to be finished and gracefully close the connection.          |
 | close       | This will immediately close the connection.                                                        |
+
+## Advanced Connection Features
+
+### UUID Discovery and Service Information
+
+You can discover available services on a bonded Bluetooth device:
+
+```dart
+// Get UUIDs from a bonded device
+List<Map<String, dynamic>> uuids = await blueClassic.getDeviceUuids(deviceAddress);
+
+for (var uuidInfo in uuids) {
+  print('Service: ${uuidInfo['name']}');
+  print('UUID: ${uuidInfo['uuid']}');
+}
+```
+
+### SDP (Service Discovery Protocol) Lookup
+
+Get detailed service information with suggested RFCOMM channel numbers:
+
+```dart
+// Perform SDP lookup
+List<Map<String, dynamic>> services = await blueClassic.performSdpLookup(deviceAddress);
+
+for (var service in services) {
+  print('Service: ${service['name']}');
+  print('UUID: ${service['uuid']}');
+  List<int> channels = service['channels'];
+  print('Suggested channels: $channels');
+}
+```
+
+**Note:** Since Android's public API has limitations for determining exact RFCOMM channel numbers from SDP records, this method returns commonly used channel numbers for each service type. These are educated guesses based on typical Bluetooth service implementations.
+
+### Connecting to Specific Channels
+
+If you know the specific RFCOMM channel number (1-30) for a service, you can connect directly:
+
+```dart
+// Connect to a specific RFCOMM channel
+BluetoothConnection? connection = await blueClassic.connectToChannel(deviceAddress, channelNumber);
+```
+
+This is useful when:
+- You have prior knowledge of the device's channel configuration
+- You've performed SDP lookup and obtained valid channel numbers
+- You're working with devices that advertise multiple services on the same UUID
+
+### Understanding RFCOMM Channels vs UUIDs
+
+In Classic Bluetooth, services are identified by UUIDs, but the actual communication happens over RFCOMM channels (numbered 1-30). The SDP (Service Discovery Protocol) maps UUIDs to their corresponding RFCOMM channels.
+
+- **UUID-based connection** (recommended): `connect(address, uuid: "00001101-...")` - Let Android handle the SDP lookup
+- **Channel-based connection**: `connectToChannel(address, channel)` - Connect directly to a specific channel
+
+Most applications should use UUID-based connections unless you have specific requirements for channel-level control.
 
 ## Acknowledgement
 flutter_blue_classic is loosely based on flutter_bluetooth_serial.
